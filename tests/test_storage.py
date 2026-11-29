@@ -1,6 +1,7 @@
 """Тесты хранилища: переживание перезапуска, миграции на пустой базе, одна транзакция."""
 from __future__ import annotations
 
+import pytest
 import sqlalchemy as sa
 
 from autocheck.core.check import Check, Status
@@ -51,10 +52,8 @@ def test_save_run_is_atomic(migrated_db):
     # подсунем результат, который не сериализуется -> save_run должен откатить ВСЁ
     bad = check.results["structure"]
     check.results["structure"] = ToolResult("passed", (Problem(object(), "x"),))  # message не JSON
-    try:
+    with pytest.raises(Exception):
         repo.save_run(check)
-    except Exception:
-        pass
     # состояние в БД не должно стать passed без результатов: транзакция откатилась
     fresh = _repo(migrated_db).get(check.id)
     assert fresh.status is Status.QUEUED
