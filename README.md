@@ -48,6 +48,37 @@ AutoCheck выполняет формальные проверки автома�
 
 Python 3.12, FastAPI, SQLAlchemy, Alembic, SQLite → PostgreSQL, httpx, pytest, Docker Compose, GitHub Actions
 
+## Запуск (практика 4)
+
+Установка зависимостей:
+
+```
+pip install -r requirements-dev.txt
+```
+
+Накатить схему БД миграциями (не create_all) на пустую базу:
+
+```
+alembic upgrade head
+```
+
+Запустить API:
+
+```
+uvicorn autocheck.api.app:app --reload
+```
+
+Прогнать все тесты одной командой:
+
+```
+pytest
+```
+
+- API: `POST /checks` (идемпотентно по заголовку `Idempotency-Key`), `GET /checks/{id}`, `GET /checks/{id}/result`, `POST /checks/{id}/cancel`, `GET /health`.
+- Контракт, сгенерированный из кода: [docs/api/openapi-p4.json](docs/api/openapi-p4.json). Живой контракт также на `/docs` и `/openapi.json`.
+- Хранилище: SQLite, схема только через миграции (`migrations/`). Job и результаты переживают перезапуск.
+- БД задаётся переменной `AUTOCHECK_DB_URL` (по умолчанию `sqlite:///autocheck.db`).
+
 ## Документы
 
 - [docs/requirements.md](docs/requirements.md) — сценарии и критерии приёмки
