@@ -6,12 +6,30 @@
 """
 import pytest
 
-from autocheck.core.check import ALLOWED, FINAL, Check, Status
+from autocheck.core.check import Check, Status
 from autocheck.core.errors import InvalidTransition
+
+EXPECTED_FINAL = frozenset({
+    Status.PASSED,
+    Status.FAILED,
+    Status.ERROR,
+    Status.CANCELLED,
+})
+
+# Эталонная таблица переходов задаётся в тесте независимо от ALLOWED в рабочем коде,
+# чтобы случайное открытие лишнего перехода гарантированно ломало тест.
+EXPECTED_ALLOWED: dict[Status, frozenset[Status]] = {
+    Status.QUEUED: frozenset({Status.RUNNING, Status.CANCELLED}),
+    Status.RUNNING: frozenset({Status.PASSED, Status.FAILED, Status.ERROR, Status.CANCELLED}),
+    Status.PASSED: frozenset(),
+    Status.FAILED: frozenset(),
+    Status.ERROR: frozenset(),
+    Status.CANCELLED: frozenset(),
+}
 
 ALL = list(Status)
 # матрица всех пар состояний с ожиданием: разрешён переход или нет
-CASES = [(src, dst, dst in ALLOWED[src]) for src in ALL for dst in ALL]
+CASES = [(src, dst, dst in EXPECTED_ALLOWED[src]) for src in ALL for dst in ALL]
 
 
 def _check_in(state: Status) -> Check:
@@ -35,7 +53,7 @@ def test_move_follows_allowed_table(src, dst, allowed):
         assert c.status is src
 
 
-@pytest.mark.parametrize("state", list(FINAL), ids=[s.value for s in FINAL])
+@pytest.mark.parametrize("state", list(EXPECTED_FINAL), ids=[s.value for s in EXPECTED_FINAL])
 def test_final_states_allow_no_transition(state):
     c = _check_in(state)
     for dst in ALL:
@@ -43,7 +61,7 @@ def test_final_states_allow_no_transition(state):
             c._move(dst)
 
 
-@pytest.mark.parametrize("state", list(FINAL), ids=[s.value for s in FINAL])
+@pytest.mark.parametrize("state", list(EXPECTED_FINAL), ids=[s.value for s in EXPECTED_FINAL])
 def test_is_final_true_for_final_states(state):
     assert _check_in(state).is_final
 
