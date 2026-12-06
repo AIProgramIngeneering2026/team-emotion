@@ -74,6 +74,14 @@ uvicorn autocheck.api.app:app --reload
 pytest
 ```
 
+Тесты с измерением покрытия (порог 90%, как в CI):
+
+```
+pytest --cov=autocheck --cov-report=term-missing --cov-fail-under=90
+```
+
+- Тесты запускаются в CI на каждый PR (`.github/workflows/ci.yml`): падение тестов или покрытия ниже 90% делает проверку красной. Текущее покрытие — около 98%.
+- Стратегия тестирования: [docs/testing.md](docs/testing.md).
 - API: `POST /checks` (идемпотентно по заголовку `Idempotency-Key`), `GET /checks/{id}`, `GET /checks/{id}/result`, `POST /checks/{id}/cancel`, `GET /health`.
 - Контракт, сгенерированный из кода: [docs/api/openapi-p4.json](docs/api/openapi-p4.json). Живой контракт также на `/docs` и `/openapi.json`.
 - Хранилище: SQLite, схема только через миграции (`migrations/`). Job и результаты переживают перезапуск.
@@ -82,4 +90,5 @@ pytest
 ## Документы
 
 - [docs/requirements.md](docs/requirements.md) — сценарии и критерии приёмки
+- [docs/testing.md](docs/testing.md) — стратегия тестирования
 - [CONTRIBUTING.md](CONTRIBUTING.md) — правила работы в репозитории
