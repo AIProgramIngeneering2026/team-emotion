@@ -82,6 +82,18 @@ pytest --cov=autocheck --cov-report=term-missing --cov-fail-under=90
 
 - Тесты запускаются в CI на каждый PR (`.github/workflows/ci.yml`): падение тестов или покрытия ниже 90% делает проверку красной. Текущее покрытие — около 98%.
 - Стратегия тестирования: [docs/testing.md](docs/testing.md).
+
+## Внешняя интеграция и fake-сервер (практика 6)
+
+Получение списка файлов и содержимого PR из GitHub REST API вынесено в адаптер `autocheck/adapters/github.py` (`GitHubAdapter`), проверку HTTP-контракта и структуры тела — в `autocheck/adapters/contract.py`, а таймауты и ограниченные повторы — в `autocheck/adapters/resilience.py`.
+
+Адрес GitHub API подменяется через переменную `AUTOCHECK_GITHUB_URL` (по умолчанию `https://api.github.com`). Для тестов и CI используется локальный управляемый fake-сервер `tests/fake_github.py`, поэтому тесты не требуют сети и токенов GitHub.
+
+Запуск интеграционных и контрактных тестов практики 6 одной командой:
+
+```
+pytest tests/test_github_adapter_contract.py tests/test_adapter_resilience.py tests/test_p6_regression.py
+```
 - API: `POST /checks` (идемпотентно по заголовку `Idempotency-Key`), `GET /checks/{id}`, `GET /checks/{id}/result`, `POST /checks/{id}/cancel`, `GET /health`.
 - Контракт, сгенерированный из кода: [docs/api/openapi-p4.json](docs/api/openapi-p4.json). Живой контракт также на `/docs` и `/openapi.json`.
 - Хранилище: SQLite, схема только через миграции (`migrations/`). Job и результаты переживают перезапуск.
