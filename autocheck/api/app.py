@@ -19,6 +19,8 @@ from autocheck.logging_utils import (
     set_correlation_id,
 )
 
+from autocheck.storage.db import check_db_connection
+
 from . import errors
 from .deps import get_service, get_session
 from .schemas import CheckCreate, CheckOut, ErrorOut, ResultOut
@@ -79,6 +81,20 @@ def _to_out(check) -> CheckOut:
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/health/live")
+def liveness() -> dict:
+    """Liveness-проба (пункт 7.3): процесс жив, не зависит от доступности БД."""
+    return {"status": "alive"}
+
+
+@app.get("/health/ready")
+def readiness():
+    """Readiness-проба (пункт 7.3): 200 если БД доступна, 503 если БД недоступна."""
+    if check_db_connection():
+        return {"status": "ready", "db": "ok"}
+    return JSONResponse(status_code=503, content={"status": "not_ready", "db": "unavailable"})
 
 
 @app.post(
