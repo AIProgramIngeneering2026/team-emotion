@@ -8,19 +8,52 @@
 """
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, Header, Response
+from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.responses import JSONResponse
+
+from autocheck.logging_utils import (
+    configure_logging,
+    emit_event,
+    new_correlation_id,
+    reset_correlation_id,
+    set_correlation_id,
+)
 
 from . import errors
 from .deps import get_service, get_session
 from .schemas import CheckCreate, CheckOut, ErrorOut, ResultOut
 
+configure_logging()
+
 app = FastAPI(
     title="AutoCheck API",
-    version="0.4.0",
+    version="0.7.0",
     description="Сервис автопроверки учебных работ. Единый формат ошибок: code, message, details.",
 )
 errors.register(app)
+
+
+@app.middleware("http")
+async def correlation_middleware(request: Request, call_next):
+    cid = request.headers.get("X-Correlation-ID") or new_correlation_id()
+    token = set_correlation_id(cid)
+    emit_event(
+        "http_request_started",
+        correlation_id=cid,
+        operation=f"{request.method} {request.url.path}",
+    )
+    try:
+        response = await call_next(request)
+    finally:
+        reset_correlation_id(token)
+    response.headers["X-Correlation-ID"] = cid
+    emit_event(
+        "http_request_finished",
+        correlation_id=cid,
+        operation=f"{request.method} {request.url.path}",
+        status_code=response.status_code,
+    )
+    return response
 
 
 def _to_out(check) -> CheckOut:

@@ -7,15 +7,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from typing import Callable
 
 from autocheck.adapters.github import GitHubAdapter
-from autocheck.core.check import Check
+from autocheck.core.check import Check, Status
 from autocheck.core.dispatcher import Dispatcher
 from autocheck.core.memory import InMemorySource
 from autocheck.core.registry import Registry
 from autocheck.core.tool import PullRequestSource
+from autocheck.logging_utils import emit_event, get_correlation_id
 from autocheck.storage.repository import SqlCheckRepository
 
 from .errors import ApiError
@@ -88,15 +90,54 @@ class CheckService:
             self._repo.save_idempotent(idempotency_key, digest, check.id)
 
         source = self._build_source(body)
+        creation_cid = get_correlation_id()
+        emit_event(
+            "job_started",
+            correlation_id=creation_cid,
+            creation_correlation_id=creation_cid,
+            job_id=check.id,
+            operation="run_check",
+            repo=check.repo,
+            pr_number=check.pr_number,
+            checks=list(check.checks),
+        )
         self._dispatcher.run(check, source, body.head_sha)
         # смена состояния + запись результатов — одной транзакцией
         self._repo.save_run(check)
+        outcome = check.status.value
+        error_code = check.error_reason
+        if check.status is Status.FAILED and not error_code:
+            error_code = "check_failed"
+        emit_event(
+            "job_finished",
+            level=logging.ERROR if check.status is Status.ERROR else logging.INFO,
+            correlation_id=creation_cid,
+            creation_correlation_id=creation_cid,
+            job_id=check.id,
+            operation="run_check",
+            outcome=outcome,
+            error_code=error_code,
+        )
         return check, True
 
     def get(self, check_id: str) -> Check:
         check = self._repo.get(check_id)
         if check is None:
+            emit_event(
+                "job_status_queried",
+                level=logging.WARNING,
+                job_id=check_id,
+                operation="get_check",
+                outcome="not_found",
+                error_code="not_found",
+            )
             raise ApiError(404, "not_found", "Проверка не найдена")
+        emit_event(
+            "job_status_queried",
+            job_id=check.id,
+            operation="get_check",
+            outcome=check.status.value,
+        )
         return check
 
     def cancel(self, check_id: str) -> Check:
