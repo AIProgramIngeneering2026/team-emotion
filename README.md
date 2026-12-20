@@ -99,6 +99,43 @@ pytest tests/test_github_adapter_contract.py tests/test_adapter_resilience.py te
 - Хранилище: SQLite, схема только через миграции (`migrations/`). Job и результаты переживают перезапуск.
 - БД задаётся переменной `AUTOCHECK_DB_URL` (по умолчанию `sqlite:///autocheck.db`).
 
+## Запуск после клонирования через Docker Compose и PostgreSQL (практика 7)
+
+Поднимает приложение и серверную БД **PostgreSQL 16** одной командой без личных токенов (миграции Alembic применяются автоматически при старте контейнера):
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+```
+
+Проверка готовности и жизнеспособности сервиса:
+
+```bash
+curl -i http://localhost:8000/health/live
+curl -i http://localhost:8000/health/ready
+```
+
+Перенос существующих данных из SQLite в PostgreSQL (с проверкой через API):
+
+```bash
+python scripts/migrate_sqlite_to_pg.py \
+  --source sqlite:///autocheck.db \
+  --target postgresql+psycopg://autocheck:autocheck_dev@localhost:5432/autocheck
+```
+
+Прогон тестов:
+
+```bash
+pytest --cov=autocheck --cov-report=term-missing --cov-fail-under=90
+```
+
+Остановка сервисов (с сохранением или удалением тома БД):
+
+```bash
+docker compose down      # остановить контейнеры
+docker compose down -v   # остановить и очистить том PostgreSQL
+```
+
 ## Документы
 
 - [docs/requirements.md](docs/requirements.md) — сценарии и критерии приёмки
