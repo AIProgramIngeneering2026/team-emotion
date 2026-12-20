@@ -1,13 +1,14 @@
-"""Подключение к БД. По умолчанию SQLite-файл, в тестах — отдельный файл или :memory:.
+"""Подключение к БД: PostgreSQL в продакшене/Docker Compose, SQLite в юнит-тестах.
 
 Таблицы здесь НЕ создаются: схему накатывают миграции (alembic upgrade head).
-Это требование практики 4 — никакого create_all при старте сервиса.
+pool_pre_ping=True гарантирует восстановление соединений после перезапуска БД
+без перезапуска приложения (пункты 7.3 и 7.4).
 """
 from __future__ import annotations
 
 import os
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
@@ -21,9 +22,16 @@ def database_url() -> str:
 
 def make_engine(url: str | None = None):
     url = url or database_url()
-    # check_same_thread=False — FastAPI может работать из нескольких потоков
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    engine = create_engine(url, connect_args=connect_args, future=True)
+    if url.startswith("sqlite"):
+        connect_args = {"check_same_thread": False}
+    else:
+        connect_args = {"connect_timeout": 2}
+    engine = create_engine(
+        url,
+        connect_args=connect_args,
+        pool_pre_ping=True,
+        future=True,
+    )
     return engine
 
 
@@ -43,3 +51,14 @@ def session_scope():
     """Фабрика сессий для зависимости FastAPI."""
     get_engine()
     return SessionLocal()
+
+
+def check_db_connection() -> bool:
+    """Лёгкая проверка доступности БД (SELECT 1) для readiness-пробы."""
+    try:
+        engine = get_engine()
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return True
+    except Exception:
+        return False
