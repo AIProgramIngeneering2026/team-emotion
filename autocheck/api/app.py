@@ -22,8 +22,18 @@ from autocheck.logging_utils import (
 from autocheck.storage.db import check_db_connection
 
 from . import errors
-from .deps import get_service, get_session
-from .schemas import CheckCreate, CheckOut, ErrorOut, ResultOut
+from .deps import get_advisory_service, get_service, get_session
+from .schemas import (
+    AdvisoryBundleOut,
+    AdvisoryOut,
+    CheckCreate,
+    CheckOut,
+    DecisionCreate,
+    DecisionOut,
+    ErrorOut,
+    EvidenceOut,
+    ResultOut,
+)
 
 configure_logging()
 
@@ -141,3 +151,66 @@ def get_result(check_id: str, session=Depends(get_session)):
 @app.post("/checks/{check_id}/cancel", response_model=CheckOut, responses={404: {"model": ErrorOut}, 409: {"model": ErrorOut}})
 def cancel_check(check_id: str, session=Depends(get_session)):
     return _to_out(get_service(session).cancel(check_id))
+
+
+def _to_advisory_bundle(advisory, decision) -> AdvisoryBundleOut:
+    return AdvisoryBundleOut(
+        advisory=AdvisoryOut(
+            id=advisory.id,
+            check_id=advisory.check_id,
+            status=advisory.status,
+            action=advisory.action,
+            reason=advisory.reason,
+            evidence=[EvidenceOut(field=e.field, value=e.value) for e in advisory.evidence],
+            confidence=advisory.confidence,
+            created_at=advisory.created_at.isoformat(),
+        ),
+        decision=(
+            DecisionOut(
+                advisory_id=decision.advisory_id,
+                check_id=decision.check_id,
+                decision=decision.decision,
+                comment=decision.comment,
+                decided_at=decision.decided_at.isoformat(),
+            )
+            if decision is not None
+            else None
+        ),
+    )
+
+
+@app.post(
+    "/checks/{check_id}/advisory",
+    response_model=AdvisoryBundleOut,
+    responses={404: {"model": ErrorOut}, 409: {"model": ErrorOut}, 502: {"model": ErrorOut}, 504: {"model": ErrorOut}},
+)
+def request_advisory(check_id: str, response: Response, session=Depends(get_session)):
+    advisory, decision, created = get_advisory_service(session).request_advisory(check_id)
+    response.status_code = 201 if created else 200
+    return _to_advisory_bundle(advisory, decision)
+
+
+@app.get(
+    "/checks/{check_id}/advisory",
+    response_model=AdvisoryBundleOut,
+    responses={404: {"model": ErrorOut}},
+)
+def get_advisory(check_id: str, session=Depends(get_session)):
+    advisory, decision = get_advisory_service(session).get_advisory(check_id)
+    return _to_advisory_bundle(advisory, decision)
+
+
+@app.post(
+    "/checks/{check_id}/advisory/decision",
+    response_model=AdvisoryBundleOut,
+    responses={400: {"model": ErrorOut}, 404: {"model": ErrorOut}, 409: {"model": ErrorOut}},
+)
+def decide_advisory(
+    check_id: str,
+    body: DecisionCreate,
+    response: Response,
+    session=Depends(get_session),
+):
+    advisory, decision, created = get_advisory_service(session).decide_advisory(check_id, body)
+    response.status_code = 201 if created else 200
+    return _to_advisory_bundle(advisory, decision)
