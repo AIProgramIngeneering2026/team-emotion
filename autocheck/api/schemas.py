@@ -45,3 +45,38 @@ class ErrorBody(BaseModel):
 
 class ErrorOut(BaseModel):
     error: ErrorBody
+
+
+class EvidenceOut(BaseModel):
+    field: str
+    value: object
+
+
+class AdvisoryOut(BaseModel):
+    id: str
+    check_id: str
+    status: str
+    action: str
+    reason: str
+    evidence: list[EvidenceOut]
+    confidence: float
+    created_at: str
+
+
+class DecisionCreate(BaseModel):
+    advisory_id: str = Field(..., min_length=1)
+    decision: str = Field(..., examples=["accept"])
+    comment: str = Field(..., min_length=1)
+
+
+class DecisionOut(BaseModel):
+    advisory_id: str
+    check_id: str
+    decision: str
+    comment: str
+    decided_at: str
+
+
+class AdvisoryBundleOut(BaseModel):
+    advisory: AdvisoryOut
+    decision: DecisionOut | None = None

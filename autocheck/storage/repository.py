@@ -6,13 +6,18 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import uuid
+
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from autocheck.core.advisor import AdvisorProposal, EvidenceItem, OperatorDecision, StoredAdvisory
 from autocheck.core.check import Check, Status
 from autocheck.core.tool import Problem, ToolResult
 
-from .models import CheckResultRow, CheckRow, IdempotencyRow
+from .models import AdvisoryDecisionRow, AdvisoryRow, CheckResultRow, CheckRow, IdempotencyRow
 
 
 def _row_to_check(row: CheckRow) -> Check:
@@ -103,3 +108,92 @@ class SqlCheckRepository:
     def save_idempotent(self, key: str, request_hash: str, check_id: str) -> None:
         self._s.add(IdempotencyRow(key=key, request_hash=request_hash, check_id=check_id))
         self._s.commit()
+
+    # --- предложения агента и решения операторов (практика 8) ---
+
+    @staticmethod
+    def _row_to_advisory(row: AdvisoryRow) -> StoredAdvisory:
+        return StoredAdvisory(
+            id=row.id,
+            check_id=row.check_id,
+            status=row.status,
+            action=row.action,
+            reason=row.reason,
+            evidence=tuple(EvidenceItem(e["field"], e["value"]) for e in (row.evidence or [])),
+            confidence=row.confidence,
+            created_at=row.created_at,
+        )
+
+    @staticmethod
+    def _row_to_decision(row: AdvisoryDecisionRow) -> OperatorDecision:
+        return OperatorDecision(
+            advisory_id=row.advisory_id,
+            check_id=row.check_id,
+            decision=row.decision,
+            comment=row.comment,
+            decided_at=row.decided_at,
+        )
+
+    def get_advisory_by_check(self, check_id: str) -> StoredAdvisory | None:
+        row = self._s.scalars(select(AdvisoryRow).where(AdvisoryRow.check_id == check_id)).first()
+        return self._row_to_advisory(row) if row else None
+
+    def save_advisory_or_get_existing(
+        self, check_id: str, proposal: AdvisorProposal
+    ) -> tuple[StoredAdvisory, bool]:
+        """Атомарно сохраняет одно предложение для check_id; при гонке возвращает победившее."""
+        row = AdvisoryRow(
+            id=str(uuid.uuid4()),
+            check_id=check_id,
+            status="pending_decision",
+            action=proposal.action,
+            reason=proposal.reason,
+            evidence=[e.to_dict() for e in proposal.evidence],
+            confidence=proposal.confidence,
+            created_at=datetime.now(timezone.utc),
+        )
+        try:
+            self._s.add(row)
+            self._s.commit()
+            return self._row_to_advisory(row), True
+        except IntegrityError:
+            self._s.rollback()
+            existing = self.get_advisory_by_check(check_id)
+            if existing is None:  # pragma: no cover
+                raise
+            return existing, False
+
+    def get_decision_by_advisory(self, advisory_id: str) -> OperatorDecision | None:
+        row = self._s.scalars(
+            select(AdvisoryDecisionRow).where(AdvisoryDecisionRow.advisory_id == advisory_id)
+        ).first()
+        return self._row_to_decision(row) if row else None
+
+    def save_decision_or_get_existing(
+        self,
+        advisory_id: str,
+        check_id: str,
+        decision: str,
+        comment: str,
+    ) -> tuple[OperatorDecision, bool]:
+        """Сохраняет первое решение оператора и переводит предложение в decided; при гонке возвращает существующее."""
+        dec_row = AdvisoryDecisionRow(
+            advisory_id=advisory_id,
+            check_id=check_id,
+            decision=decision,
+            comment=comment,
+            decided_at=datetime.now(timezone.utc),
+        )
+        try:
+            self._s.add(dec_row)
+            adv_row = self._s.get(AdvisoryRow, advisory_id)
+            if adv_row is not None:
+                adv_row.status = "decided"
+            self._s.commit()
+            return self._row_to_decision(dec_row), True
+        except IntegrityError:
+            self._s.rollback()
+            existing = self.get_decision_by_advisory(advisory_id)
+            if existing is None:  # pragma: no cover
+                raise
+            return existing, False
