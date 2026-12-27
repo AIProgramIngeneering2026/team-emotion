@@ -136,6 +136,42 @@ docker compose down      # остановить контейнеры
 docker compose down -v   # остановить и очистить том PostgreSQL
 ```
 
+## Агент-советчик и решение оператора (практика 8)
+
+Для завершённой Проверки (`Check`) оператор может запросить рекомендацию у локального `MockAdvisorTool` (без LLM и ключей) и зафиксировать решение (`accept` / `reject`) с обязательным комментарием. Принятие совета не меняет исход Job и не запускает повторных обращений к GitHub API.
+
+- План и границы агента: [docs/p8-plan.md](docs/p8-plan.md)
+- Контракт предложения и API: [docs/p8-contract.md](docs/p8-contract.md)
+
+Демонстрация из чистого клона (после `cp .env.example .env && docker compose up --build -d`):
+
+```bash
+# 1. Создать завершённую Проверку (Job)
+curl -s -X POST http://localhost:8000/checks \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-ID: demo-create-1" \
+  -d '{"repo":"AIProgramIngeneering2026/Zadania","pr_number":80,"head_sha":"demo","checks":["structure"],"params":{"structure":{"root":"teams/emotion/"}},"files":{"teams/emotion/p8.md":"# ok"}}'
+
+# 2. Запросить совет mock-агента (подставьте <job_id>)
+curl -s -X POST http://localhost:8000/checks/<job_id>/advisory \
+  -H "X-Correlation-ID: demo-advisory-2"
+
+# 3. Записать решение оператора (подставьте <job_id> и <advisory_id>)
+curl -s -X POST http://localhost:8000/checks/<job_id>/advisory/decision \
+  -H "Content-Type: application/json" \
+  -H "X-Correlation-ID: demo-decision-3" \
+  -d '{"advisory_id":"<advisory_id>","decision":"accept","comment":"Проверено дежурным"}'
+
+# 4. Прочитать сохранённые предложение и решение (переживают перезапуск)
+curl -s http://localhost:8000/checks/<job_id>/advisory
+```
+
+Запуск всех тестов практики 8:
+
+```bash
+pytest tests/test_advisor_contract.py tests/test_mock_advisor.py tests/test_p8_migration.py tests/test_p8_scenarios.py tests/test_p8_logging.py -v
+```
+
 ## Документы
 
 - [docs/requirements.md](docs/requirements.md) — сценарии и критерии приёмки
